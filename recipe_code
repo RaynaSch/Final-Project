@@ -23,6 +23,11 @@ FOOD_GROUPS = [("Vegetables", "vegetables"), ("Fruits", "fruits"),
 
 # Load all recipes
 def to_df(results):
+""" Convert list of recipes into a pandas DataFrame.
+    Args: 
+       results: Dictionaries of each recipe records.
+    Returns:
+        A panadas DataFrame containing each recipe per a row. """
     rows = []
     for r in results:
         rating = r.get("rating") or {}
@@ -39,9 +44,17 @@ def to_df(results):
             "ratings": rating.get("count", 0),      
         })
     return pd.DataFrame(rows)
-# Adesuwa add doc string
+
 
 def load_all_recipes():
+"""
+Load all recipes from the myplate.food API.
+
+The function retrives recipes in batches, retries requests when rate is limited and pause in between requests.
+
+Returns:
+    The pandas dataframe contain all unique recipes, with duplicate recipes removed.
+"""
     results, offset = [], 0
     while True:
         for _ in range(3):
@@ -62,7 +75,7 @@ def load_all_recipes():
             break
         time.sleep(0.4)
     return to_df(results).drop_duplicates(subset="url").reset_index(drop=True)
-# Adesuwa add docstring
+
 
 LOAD_ERROR = None
 try:
@@ -92,10 +105,19 @@ def filter_df(category, group, cal, min_rating):
 
 
 def empty_fig(title):
+"""
+Create an empty Plotly bar chart.
+
+    Args:
+        title: The title displayed on the chart.
+
+    Returns:
+        An empty Plotly figure.
+"""
     fig = px.bar(title=title)
     fig.update_layout(xaxis={"visible": False}, yaxis={"visible": False})
     return fig
-# Adesuwa add docstring
+
 
 # Create layouts for the dashboard
 def box_style(**extra):
@@ -112,12 +134,24 @@ def make_control(label, component):
                     style={"width": "220px", "display": "inline-block",
                            "margin": "8px", "verticalAlign": "top",
                            "textAlign": "left"})
-# Adesuwa add docstring
+
 
 def make_dropdown(label, dd_id, options, placeholder):
+""" 
+Create a dropdown menu for Dash layout.
+
+Args:
+    label: The text displayed next to the dropdown.
+    dd_id: The unique ID assigned to the dropdown.
+    options: The list of options available in the dropdown.
+    placeholder: The text displayed when no option is selected.
+
+Returns:
+    A Dash HTML Div containing the labeled dropdown.
+"""
     return make_control(label, dcc.Dropdown(id=dd_id, options=options,
                                             placeholder=placeholder, clearable=True))
-# Adesuwa add docstring
+
 
 def recipe_card(rank, r):
     """One top-5 entry: rank, thumbnail (html.Img), linked name, calories"""
@@ -136,7 +170,7 @@ def recipe_card(rank, r):
     ], style={"display": "inline-block", "verticalAlign": "top",
               "marginLeft": "12px"}))
     return html.Div(pieces, style={"textAlign": "left", "margin": "10px 0"})
-# Adesuwa add docstring
+
 
 # Layout of the dashboard
 app = dash.Dash(__name__)
@@ -222,6 +256,12 @@ app.layout = html.Div([
     Input(component_id="min_rating", component_property="value"),
 )
 def update_dashboard(category, group, cal, min_rating):
+"""
+Update the recipe dashboard based on selected filters.
+
+Displays matching recipes, calculates the average rating,
+shows the top 5 recipes, and generates category and calorie charts.
+"""
     if LOAD_ERROR:
         blank = empty_fig("No data")
         return [], 0, LOAD_ERROR, "–", "", [], blank, blank
@@ -266,7 +306,6 @@ def update_dashboard(category, group, cal, min_rating):
     return (rows, 0, f"{len(df):,} recipes match", avg,
             "Average of the ratings of every matching recipe", cards,
             fig_count, fig_cal)
-# Adesuwa add docstring
 
 if __name__ == '__main__':
     app.run(debug=False)
