@@ -23,7 +23,7 @@ FOOD_GROUPS = [("Vegetables", "vegetables"), ("Fruits", "fruits"),
 
 # Load all recipes
 def to_df(results):
-""" Convert list of recipes into a pandas DataFrame.
+  """ Convert list of recipes into a pandas DataFrame.
     Args: 
        results: Dictionaries of each recipe records.
     Returns:
@@ -47,14 +47,14 @@ def to_df(results):
 
 
 def load_all_recipes():
-"""
+  """
 Load all recipes from the myplate.food API.
 
 The function retrives recipes in batches, retries requests when rate is limited and pause in between requests.
 
 Returns:
     The pandas dataframe contain all unique recipes, with duplicate recipes removed.
-"""
+  """
     results, offset = [], 0
     while True:
         for _ in range(3):
@@ -105,7 +105,7 @@ def filter_df(category, group, cal, min_rating):
 
 
 def empty_fig(title):
-"""
+  """
 Create an empty Plotly bar chart.
 
     Args:
@@ -113,7 +113,7 @@ Create an empty Plotly bar chart.
 
     Returns:
         An empty Plotly figure.
-"""
+  """
     fig = px.bar(title=title)
     fig.update_layout(xaxis={"visible": False}, yaxis={"visible": False})
     return fig
@@ -137,7 +137,7 @@ def make_control(label, component):
 
 
 def make_dropdown(label, dd_id, options, placeholder):
-""" 
+  """ 
 Create a dropdown menu for Dash layout.
 
 Args:
@@ -148,7 +148,7 @@ Args:
 
 Returns:
     A Dash HTML Div containing the labeled dropdown.
-"""
+  """
     return make_control(label, dcc.Dropdown(id=dd_id, options=options,
                                             placeholder=placeholder, clearable=True))
 
@@ -256,12 +256,12 @@ app.layout = html.Div([
     Input(component_id="min_rating", component_property="value"),
 )
 def update_dashboard(category, group, cal, min_rating):
-"""
+  """
 Update the recipe dashboard based on selected filters.
 
 Displays matching recipes, calculates the average rating,
 shows the top 5 recipes, and generates category and calorie charts.
-"""
+  """
     if LOAD_ERROR:
         blank = empty_fig("No data")
         return [], 0, LOAD_ERROR, "–", "", [], blank, blank
