@@ -1,3 +1,7 @@
+# MyPlate Recipe Explorer - MGS 627 group project
+# We built this dashboard with the idea that someone can quickly find healthy recipes
+# that people actually like, using live data from the myplate.food API.
+
 import time
 from datetime import datetime
 import dash
@@ -8,28 +12,35 @@ from dash import dcc, html, dash_table
 from dash.dependencies import Input, Output
 
 API = "https://myplate.food/api/v1/recipes"
-API_MAX_LIMIT = 100     
-PAGE_SIZE = 25          
+API_MAX_LIMIT = 100   # the API won't give more than 100 recipes per request
+PAGE_SIZE = 25        # 25 rows per table page felt readable without too much scrolling
 
-AUTHOR = "Annie, Rayna, Adeswua"         
+AUTHOR = "Annie, Rayna, Adeswua"
 ROLE = "MGS 627"
 
 # MyPlate category and food group breakdowns
 CATEGORIES = ["Main dish", "Side dish", "Salad", "Soup", "Sauce",
               "Dessert", "Breakfast", "Bread", "Snack", "Beverage"]
+# (label shown in the dropdown, value the API actually uses)
 FOOD_GROUPS = [("Vegetables", "vegetables"), ("Fruits", "fruits"),
                ("Grains", "grains"), ("Protein foods", "protein-foods"),
                ("Dairy", "dairy")]
 
+
 # Load all recipes
 def to_df(results):
-  """ Convert list of recipes into a pandas DataFrame.
-    Args: 
-       results: Dictionaries of each recipe records.
+    """Convert list of recipes into a pandas DataFrame.
+
+    Args:
+        results: Dictionaries of each recipe record.
+
     Returns:
-        A panadas DataFrame containing each recipe per a row. """
+        A pandas DataFrame containing one recipe per row.
+    """
     rows = []
     for r in results:
+        # Some recipes don't have ratings yet, so we default to an empty dict
+        # instead of letting it crash on None
         rating = r.get("rating") or {}
         groups = r.get("food_groups", [])
         rows.append({
@@ -37,67 +48,85 @@ def to_df(results):
             "url": r["recipe_url"],
             "image_url": r.get("image_url"),
             "category": r.get("category", ""),
-            "group_list": groups,
-            "food_groups": ", ".join(groups),
-            "calories": r.get("calories"),          
+            "group_list": groups,                 # kept as a list for filtering
+            "food_groups": ", ".join(groups),     # joined into text for the table
+            "calories": r.get("calories"),
             "rating": rating.get("value"),
-            "ratings": rating.get("count", 0),      
+            "ratings": rating.get("count", 0),
         })
     return pd.DataFrame(rows)
 
 
 def load_all_recipes():
-  """
-Load all recipes from the myplate.food API.
+    """Load all recipes from the myplate.food API.
 
-The function retrives recipes in batches, retries requests when rate is limited and pause in between requests.
+    The function gets recipes in batches, retries requests when rate-limited,
+    and pauses in between requests.
 
-Returns:
-    The pandas dataframe contain all unique recipes, with duplicate recipes removed.
-  """
+    Returns:
+        A pandas DataFrame containing all unique recipes, with duplicates removed.
+    """
     results, offset = [], 0
+    # Since we can only get 100 at a time, we keep moving the offset forward
+    # until we've pulled every recipe the API says exists.
     while True:
         for _ in range(3):
             resp = requests.get(API, params={"limit": API_MAX_LIMIT, "offset": offset},
                                 timeout=20)
             if resp.status_code == 429:
+                # 429 means we're asking too fast, so we wait as long as the
+                # API tells us to (plus a second to be safe) and try again
                 time.sleep(float(resp.headers.get("Retry-After", 5)) + 1)
                 continue
             resp.raise_for_status()
             break
         else:
+            # Only gets here if all 3 tries were rate limited
             raise RuntimeError("Rate limited by myplate.food; wait a minute and restart.")
         data = resp.json()
         page = data.get("results", [])
         results.extend(page)
         offset += len(page)
+        # Stop once a page comes back empty or we've reached the total count
         if not page or offset >= data.get("total", 0):
             break
-        time.sleep(0.4)
+        time.sleep(0.4)   # small pause so we don't get rate limited in the first place
+    # Dropping duplicates by URL in case the same recipe shows up on two pages
     return to_df(results).drop_duplicates(subset="url").reset_index(drop=True)
 
 
+# We decided to load everything once when the app starts instead of calling
+# the API every time a filter changes. It makes filtering instant, and the
+# average rating and top 5 are always based on the full dataset.
 LOAD_ERROR = None
 try:
     ALL_DF = load_all_recipes()
     print(f"Loaded {len(ALL_DF):,} recipes")
-except Exception as exc:                     
+except Exception as exc:
+    # If the API is down, we still want the app to open and show
+    # a message instead of crashing during the demo
     LOAD_ERROR = f"Could not load recipes: {exc}"
     ALL_DF = to_df([])
     print(LOAD_ERROR)
 
+
 # Create a filter to affect everything
+# Every chart, card, and the table run through this one function,
+# so they always show the exact same set of recipes.
 def filter_df(category, group, cal, min_rating):
     df = ALL_DF
     if category:
         df = df[df["category"] == category]
     if group:
+        # A recipe can belong to several food groups, so we check if the
+        # selected group is anywhere in its list
         df = df[df["group_list"].apply(lambda g: group in g)]
-    if cal == "low":                      # 75 or fewer
+    # Our calorie bands: low is 75 or fewer, medium is 76-150, high is over 150
+    if cal == "low":
         df = df[df["calories"] <= 75]
-    elif cal == "medium":                 # 76 to 150
+    elif cal == "medium":
         df = df[(df["calories"] > 75) & (df["calories"] <= 150)]
-    elif cal == "high":                   # over 150
+    elif cal == "high":
         df = df[df["calories"] > 150]
     if min_rating:                        # slider at 0 = any rating
         df = df[df["rating"] >= min_rating]
@@ -105,23 +134,26 @@ def filter_df(category, group, cal, min_rating):
 
 
 def empty_fig(title):
-  """
-Create an empty Plotly bar chart.
+    """Create an empty Plotly bar chart.
 
     Args:
         title: The title displayed on the chart.
 
     Returns:
         An empty Plotly figure.
-  """
+    """
+    # Used when nothing matches, so the chart area shows a message
+    # instead of blank axes
     fig = px.bar(title=title)
     fig.update_layout(xaxis={"visible": False}, yaxis={"visible": False})
     return fig
 
 
-# Create layouts for the dashboard
+# Layouts for the dashboard
+# These helper functions keep the styling consistent and stop us from
+# copying the same code for every box and dropdown.
 def box_style(**extra):
-    """Shared 'box model' styling: border, padding, margin"""
+    """Shared 'box model' styling: border, padding, margin."""
     style = {"border": "1px solid #ccc", "borderRadius": "8px",
              "padding": "12px", "margin": "10px"}
     style.update(extra)
@@ -129,7 +161,7 @@ def box_style(**extra):
 
 
 def make_control(label, component):
-    """A labelled control that sits side by side with the others"""
+    """Labelled control that sits side by side with the others."""
     return html.Div([html.Label(label), component],
                     style={"width": "220px", "display": "inline-block",
                            "margin": "8px", "verticalAlign": "top",
@@ -137,31 +169,33 @@ def make_control(label, component):
 
 
 def make_dropdown(label, dd_id, options, placeholder):
-  """ 
-Create a dropdown menu for Dash layout.
+    """Create a dropdown menu for the Dash layout.
 
-Args:
-    label: The text displayed next to the dropdown.
-    dd_id: The unique ID assigned to the dropdown.
-    options: The list of options available in the dropdown.
-    placeholder: The text displayed when no option is selected.
+    Args:
+        label: The text displayed next to the dropdown.
+        dd_id: The unique ID assigned to the dropdown.
+        options: The list of options available in the dropdown.
+        placeholder: The text displayed when no option is selected.
 
-Returns:
-    A Dash HTML Div containing the labeled dropdown.
-  """
+    Returns:
+        A Dash HTML Div containing the labeled dropdown.
+    """
+    # clearable=True lets the user hit the X to go back to "all"
     return make_control(label, dcc.Dropdown(id=dd_id, options=options,
                                             placeholder=placeholder, clearable=True))
 
 
 def recipe_card(rank, r):
-    """One top-5 entry: rank, thumbnail (html.Img), linked name, calories"""
+    """One top-5 entry: rank, thumbnail (html.Img), linked name, calories."""
     pieces = [html.B(f"{rank}.  ")]
+    # Not every recipe has a picture, so we only add the image if there is one
     if isinstance(r.image_url, str) and r.image_url:
         pieces.append(html.Img(src=r.image_url,
                                style={"width": "80px", "height": "80px",
                                       "objectFit": "cover", "borderRadius": "6px",
                                       "verticalAlign": "top"}))
     pieces.append(html.Div([
+        # target="_blank" opens the recipe in a new tab so the dashboard stays open
         html.A(r.name, href=r.url, target="_blank", rel="noopener"),
         html.Br(),
         html.Span(f"{r.calories} cal per serving"),
@@ -173,6 +207,8 @@ def recipe_card(rank, r):
 
 
 # Layout of the dashboard
+# Order on the page: title, filters, average rating card, top 5,
+# the two charts side by side, then the full table.
 app = dash.Dash(__name__)
 
 half = {"width": "49%", "display": "inline-block", "verticalAlign": "top"}
@@ -185,6 +221,7 @@ app.layout = html.Div([
         "by ", html.B(AUTHOR), ", ", html.I(ROLE),
     ]),
 
+    # Filters
     html.Div([
         make_dropdown("Category", "category", CATEGORIES, "All categories"),
         make_dropdown("Food group", "group",
@@ -201,6 +238,7 @@ app.layout = html.Div([
                                        4: "4", 5: "5"})),
     ], style=box_style()),
 
+    # KPI card - the main number we want people to see first
     html.Div([
         html.H3("Average rating (1–5)"),
         html.H1(id="avg_rating"),
@@ -213,6 +251,7 @@ app.layout = html.Div([
         html.Div(id="top5"),
     ], style=box_style()),
 
+    # Charts side by side
     html.Div([
         html.Div(dcc.Graph(id="cat_count_chart"), style=half),
         html.Div(dcc.Graph(id="cat_cal_chart"), style=half),
@@ -220,6 +259,8 @@ app.layout = html.Div([
 
     html.Div([
         html.H3("All recipes"),
+        # Sorting and paging happen in the browser ("native"),
+        # since all the data is already loaded
         dash_table.DataTable(
             id="recipe_table",
             columns=[
@@ -241,6 +282,8 @@ app.layout = html.Div([
 
 
 # App callback
+# One callback updates everything at once. That's what makes the filters
+# "linked": change one dropdown and the whole page updates together.
 @app.callback(
     Output(component_id="recipe_table", component_property="data"),
     Output(component_id="recipe_table", component_property="page_current"),
@@ -256,17 +299,18 @@ app.layout = html.Div([
     Input(component_id="min_rating", component_property="value"),
 )
 def update_dashboard(category, group, cal, min_rating):
-  """
-Update the recipe dashboard based on selected filters.
+    """Update the recipe dashboard based on selected filters.
 
-Displays matching recipes, calculates the average rating,
-shows the top 5 recipes, and generates category and calorie charts.
-  """
+    Displays matching recipes, calculates the average rating,
+    shows the top 5 recipes, and generates category and calorie charts.
+    """
+    # If the data never loaded, show the error everywhere instead of breaking
     if LOAD_ERROR:
         blank = empty_fig("No data")
         return [], 0, LOAD_ERROR, "–", "", [], blank, blank
 
     df = filter_df(category, group, cal, min_rating)
+    # Handle filter combos that match nothing
     if df.empty:
         blank = empty_fig("No recipes match these filters")
         return [], 0, "0 recipes match", "–", "No recipes match these filters.", [], blank, blank
@@ -274,6 +318,8 @@ shows the top 5 recipes, and generates category and calorie charts.
     # Table rows with links
     rows = []
     for rec in df.sort_values("name").to_dict("records"):
+        # Square brackets in a recipe name would break the markdown link,
+        # so we swap them for parentheses
         safe = rec["name"].replace("[", "(").replace("]", ")")
         rows.append({
             "recipe": f"[{safe}]({rec['url']})",
@@ -286,14 +332,18 @@ shows the top 5 recipes, and generates category and calorie charts.
 
     # Average rating and top 5, over everything that matches
     avg = f"{df['rating'].mean():.2f} ★"
+    # "Popular" = most ratings, not highest rating. A 5-star recipe with
+    # 2 ratings shouldn't beat a 4.8 with thousands. Rating breaks ties.
     top = df.sort_values(["ratings", "rating"], ascending=False).head(5)
     cards = [recipe_card(rank, r) for rank, r in enumerate(top.itertuples(), start=1)]
 
     # Charts
+    # Group by category once and reuse it for both charts
     by_cat = df.groupby("category").agg(Recipes=("name", "count"),
                                         AvgCal=("calories", "mean")).reset_index()
     fig_count = px.bar(by_cat, x="Recipes", y="category", color="category",
                        text="Recipes", title="Recipes by category")
+    # Legend is hidden since the category names are already on the axis
     fig_count.update_layout(showlegend=False,
                             yaxis={"categoryorder": "total ascending", "title": ""})
     fig_cal = px.bar(by_cat.round({"AvgCal": 0}), x="AvgCal", y="category",
@@ -303,11 +353,12 @@ shows the top 5 recipes, and generates category and calorie charts.
     fig_cal.update_layout(showlegend=False,
                           yaxis={"categoryorder": "total ascending", "title": ""})
 
+    # Sending page_current = 0 puts the table back on page 1 whenever the
+    # filters change, so you don't end up on an empty page 9
     return (rows, 0, f"{len(df):,} recipes match", avg,
             "Average of the ratings of every matching recipe", cards,
             fig_count, fig_cal)
 
+
 if __name__ == '__main__':
     app.run(debug=False)
-
-
