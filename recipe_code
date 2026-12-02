@@ -27,7 +27,7 @@ FOOD_GROUPS = [("Vegetables", "vegetables"), ("Fruits", "fruits"),
                ("Dairy", "dairy")]
 
 
-# Load all recipes
+####### Load all recipes ######
 def to_df(results):
     """Convert list of recipes into a pandas DataFrame.
 
